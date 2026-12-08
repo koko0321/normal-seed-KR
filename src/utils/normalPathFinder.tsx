@@ -16,16 +16,16 @@ export type ItemGroupKey =
   | "orbs";
 
 export const EVENT_TO_NORMAL_ITEM: Record<string, string> = {
-  "スピードアップ": "Speed Up",
-  "ニャンピュータ": "Cat CPU",
-  "XP5000": "5K XP",
-  "XP1万": "10K XP",
-  "XP3万": "30K XP",
-  "XP10万": "100K XP",
-  "XP100万": "1M XP",
-  "ネコボン": "Rich Cat",
-  "おかめはちもく": "Cat Jobs",
-  "スニャイパー": "Sniper the Cat",
+  スピードアップ: "Speed Up",
+  ニャンピュータ: "Cat CPU",
+  XP5000: "5K XP",
+  XP1万: "10K XP",
+  XP3万: "30K XP",
+  XP10万: "100K XP",
+  XP100万: "1M XP",
+  ネコボン: "Rich Cat",
+  おかめはちもく: "Cat Jobs",
+  スニャイパー: "Sniper the Cat",
 };
 
 export const NORMAL_TO_EVENT_ITEM: Record<string, string> = {
@@ -157,6 +157,8 @@ export type NormalPathRequest = {
   // Without a seed, each switch counts as one pull of the item it needs.
   eventSeed?: number;
   eventState?: GachaState;
+  // States the exact search may use before falling back to the approximate one
+  maxStates?: number;
 };
 
 export type NormalPathStep = {
@@ -222,7 +224,7 @@ const EVENT_SWITCH = "__eventSwitch";
 
 // Beyond this the exact search falls back to the approximate one. Keeps the
 // worker's memory low and finishes quickly.
-const MAX_STATES = 300_000;
+const MAX_STATES = 3_000_000;
 // Price tries in the approximate search, for the progress bar
 const APPROXIMATE_PASSES = 2;
 const APPROXIMATE_BISECTIONS = 7;
@@ -492,9 +494,7 @@ export const findBestNormalPath = (
     return canon;
   };
   const isSameUnit = (a: string, b: string) =>
-    a === b ||
-    NORMAL_TO_EVENT_ITEM[a] === b ||
-    EVENT_TO_NORMAL_ITEM[a] === b;
+    a === b || NORMAL_TO_EVENT_ITEM[a] === b || EVENT_TO_NORMAL_ITEM[a] === b;
 
   const pull = (p: number, b: number, last: string): PullResult => {
     if (banners[b].shortName === "ev") {
@@ -710,8 +710,7 @@ export const findBestNormalPath = (
     // non-Lucky-Ticket pulls, then fewer total pulls
     const better = (a: number, b: number) => {
       for (let r = 0; r < scoreRanks; r++) {
-        const diff =
-          stScore[a * scoreRanks + r] - stScore[b * scoreRanks + r];
+        const diff = stScore[a * scoreRanks + r] - stScore[b * scoreRanks + r];
         if (diff !== 0) {
           return diff > 0;
         }
@@ -763,7 +762,11 @@ export const findBestNormalPath = (
         const prevBanner = stBanner[state];
         for (let b = 0; b < banners.length; b++) {
           const isEv = banners[b].shortName === "ev";
-          if (isEv && prevBanner >= 0 && banners[prevBanner].shortName === "ev") {
+          if (
+            isEv &&
+            prevBanner >= 0 &&
+            banners[prevBanner].shortName === "ev"
+          ) {
             continue;
           }
           const dim = dimOfBanner[b];
@@ -935,9 +938,9 @@ export const findBestNormalPath = (
   const scoreOf = (pullBanners: number[]) => {
     const score = new Array(ranks).fill(0);
     replay(pullBanners, true).forEach(({ bannerShortName, unitName }) => {
-      gainOf(
-        bannerShortName === "ev" ? EVENT_SWITCH : unitName
-      )?.forEach((value, r) => (score[r] += value));
+      gainOf(bannerShortName === "ev" ? EVENT_SWITCH : unitName)?.forEach(
+        (value, r) => (score[r] += value)
+      );
     });
     return score;
   };
@@ -976,11 +979,20 @@ export const findBestNormalPath = (
   };
 
   const root = { p: 0, last: request.lastCat, eventUsed: 0 };
-  const exact = search(root, dimLimits, bannerDim, ranks, gainOf, null, MAX_STATES, (p) => {
-    if (onProgress && p % 20 === 0) {
-      onProgress(p, positions * 2);
+  const exact = search(
+    root,
+    dimLimits,
+    bannerDim,
+    ranks,
+    gainOf,
+    null,
+    request.maxStates ?? MAX_STATES,
+    (p) => {
+      if (onProgress && p % 20 === 0) {
+        onProgress(p, positions * 2);
+      }
     }
-  });
+  );
   if (exact) {
     return finish(exact.banners, exact.states, false);
   }
@@ -1070,8 +1082,7 @@ export const findBestNormalPath = (
           break;
         }
         if (dim >= 0) {
-          used[dim] +=
-            dim === evDim ? eventPullsFor(plan[i], used[dim]) : 1;
+          used[dim] += dim === evDim ? eventPullsFor(plan[i], used[dim]) : 1;
         }
         const result = pull(position.p, plan[i], position.last);
         position = {

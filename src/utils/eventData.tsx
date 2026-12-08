@@ -21,7 +21,12 @@ export type EventGacha = {
 };
 
 const RARE_ITEMS = ["スピードアップ", "ニャンピュータ", "XP1万", "XP3万"];
-const SUPER_RARE_ITEMS = ["ネコボン", "おかめはちもく", "スニャイパー", "XP10万"];
+const SUPER_RARE_ITEMS = [
+  "ネコボン",
+  "おかめはちもく",
+  "スニャイパー",
+  "XP10万",
+];
 
 const pool = (
   rate: number,
@@ -33,8 +38,36 @@ const pool = (
 const rareItems = (rate: number) => pool(rate, RARE_ITEMS, "rare", true);
 const superRareItems = (rate: number) => pool(rate, SUPER_RARE_ITEMS, "super");
 
-// Newest first
+// Featured events first (see FEATURED_EVENT_KEYS), then newest first. The
+// first one is the default.
 export const EVENT_GACHAS: EventGacha[] = [
+  {
+    key: "pacMan",
+    name: "パックマン",
+    pools: [
+      pool(1300, ["XP5000"], "common"),
+      rareItems(5000),
+      superRareItems(3000),
+      pool(500, ["ネコブリンキー", "ネコインキー"], "special"),
+      pool(200, ["XP100万"], "xp"),
+    ],
+    guaranteed: { step: 10, pools: [3] },
+  },
+  {
+    key: "ranger",
+    name: "にゃんこレンジャー",
+    pools: [
+      rareItems(6500),
+      superRareItems(2300),
+      pool(
+        1000,
+        ["にゃんこバーガー", "ネコメダル王", "スカーフにゃんこ"],
+        "special"
+      ),
+      pool(200, ["XP100万"], "xp"),
+    ],
+    guaranteed: { step: 10, pools: [2] },
+  },
   {
     key: "120MDL",
     name: "1.2億DL記念",
@@ -42,7 +75,11 @@ export const EVENT_GACHAS: EventGacha[] = [
       pool(1000, ["XP5000"], "common"),
       rareItems(4500),
       superRareItems(3000),
-      pool(1500, ["おやじネコ(店主)", "ネコメダル王", "見習い武者ネコ"], "special"),
+      pool(
+        1500,
+        ["おやじネコ(店主)", "ネコメダル王", "見習い武者ネコ"],
+        "special"
+      ),
     ],
     medama: { stock: 5, rate: 500, guaranteedSteps: 30 },
   },
@@ -79,23 +116,16 @@ export const EVENT_GACHAS: EventGacha[] = [
     guaranteed: { step: 10, pools: [3] },
   },
   {
-    key: "pacMan",
-    name: "パックマン",
-    pools: [
-      pool(1300, ["XP5000"], "common"),
-      rareItems(5000),
-      superRareItems(3000),
-      pool(500, ["ネコブリンキー", "ネコインキー"], "special"),
-      pool(200, ["XP100万"], "xp"),
-    ],
-    guaranteed: { step: 10, pools: [3] },
-  },
-  {
     key: "paradise",
     name: "パラダイス",
     pools: [
       pool(3400, ["XP5000", "XP2000"], "common", true),
-      pool(3800, ["スピードアップ", "ニャンピュータ", "XP1万", "XP2.5万"], "rare", true),
+      pool(
+        3800,
+        ["スピードアップ", "ニャンピュータ", "XP1万", "XP2.5万"],
+        "rare",
+        true
+      ),
       pool(2000, ["ネコボン", "おかめはちもく", "スニャイパー"], "super"),
       pool(
         800,
@@ -114,23 +144,17 @@ export const EVENT_GACHAS: EventGacha[] = [
       superRareItems(3000),
       pool(
         1000,
-        ["透明にゃんこ", "N205(ネコ花嫁)", "N203(ネコピエロ)", "N201(ネコソシスト)"],
+        [
+          "透明にゃんこ",
+          "N205(ネコ花嫁)",
+          "N203(ネコピエロ)",
+          "N201(ネコソシスト)",
+        ],
         "special"
       ),
       pool(200, ["XP100万"], "xp"),
     ],
     guaranteed: { step: 10, pools: [3] },
-  },
-  {
-    key: "ranger",
-    name: "にゃんこレンジャー",
-    pools: [
-      rareItems(6500),
-      superRareItems(2300),
-      pool(1000, ["にゃんこバーガー", "ネコメダル王", "スカーフにゃんこ"], "special"),
-      pool(200, ["XP100万"], "xp"),
-    ],
-    guaranteed: { step: 10, pools: [2] },
   },
   {
     key: "111MDL",
@@ -246,6 +270,53 @@ export const EVENT_GACHAS: EventGacha[] = [
     guaranteed: { step: 10, pools: [3] },
   },
 ];
+
+// Highest plus level of each event character (from tbc-roll's unit data).
+// Getting one from not owned to max takes this many plus one.
+export const UNIT_MAX_PLUS: Record<string, number> = {
+  "おやじネコ(店主)": 5,
+  ネコメダル王: 25,
+  見習い武者ネコ: 10,
+  "N208(アサルトザリガニネコ)": 10,
+  "N202(アーマードホタルネコ)": 25,
+  クワガタネコ: 45,
+  カブトネコ: 45,
+  ネコブリンキー: 10,
+  ネコインキー: 10,
+  ネコまねき: 45,
+  記念ネコ: 50,
+  ネココンサルタント: 15,
+  "N207(成金ネコ)": 10,
+  透明にゃんこ: 10,
+  "N205(ネコ花嫁)": 15,
+  "N203(ネコピエロ)": 25,
+  "N201(ネコソシスト)": 25,
+  にゃんこバーガー: 40,
+  スカーフにゃんこ: 25,
+  "100万ドルのネコ": 25,
+  石の上にも10年ネコ: 25,
+  幼馴染にゃん子: 55,
+  おてんばネコライオン: 55,
+  ネコクバンケシ: 55,
+  ネコ委員長: 45,
+  オカルトネコ: 20,
+  "N204(ねこシシマイ)": 20,
+  爆竹ネコ: 30,
+  ネコ小籠包: 30,
+  ねこ農家: 25,
+  タスマニアオオガニ: 10,
+  "N206(ネコホタテ)": 20,
+  イワシ: 20,
+  イカ: 20,
+  ネコの助: 30,
+  ネコデビル: 30,
+  ネコ若神子: 30,
+  天子男ジャック: 30,
+  十字架天使: 30,
+};
+
+// Shown at the top of the event menus, apart from the rest
+export const FEATURED_EVENT_KEYS = ["pacMan", "ranger"];
 
 export const MEDAMA = "目玉アイテム";
 export const MULTI_ROLL_NUM = 10;

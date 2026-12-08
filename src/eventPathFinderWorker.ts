@@ -14,6 +14,10 @@ export type PathFinderRequest = {
   multiCount: number;
   budget: number | null;
   useLuckyTickets?: boolean;
+  // States the search may visit before it gives up
+  maxStates?: number;
+  // Approximate (beam) search with this many paths per cost instead
+  beamWidth?: number | null;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -40,7 +44,8 @@ ctx.onmessage = (event: { data: PathFinderRequest }) => {
       maxNormalTickets: Infinity,
       // The page stays responsive and can stop the worker, so the search may
       // go much further than on the main thread
-      maxStates: 2_000_000,
+      maxStates: request.maxStates ?? 2_000_000,
+      beamWidth: request.beamWidth ?? null,
       // Each message re-renders part of the page, so a few per second is enough
       onProgress: (progress) => {
         const now = Date.now();

@@ -1,10 +1,11 @@
+import { EventGachaOptions } from "./EventGachaOptions";
 import React, { useEffect, useRef, useState } from "react";
 import styled from "@emotion/styled";
 import { Typography } from "@mui/material";
 import { getQueryParam } from "./utils/queryParams";
 import { EVENT_GACHAS, EventGacha, MEDAMA } from "./utils/eventData";
 import { GachaState, SeedList, singlePull } from "./utils/eventEngine";
-import { eventKo, unitKo } from "./utils/i18n";
+import { unitKo } from "./utils/i18n";
 
 type FoundMatch = {
   seedBefore: number;
@@ -153,8 +154,7 @@ const EventFinderPage = () => {
   const [gachaKey, setGachaKey] = useState(
     EVENT_GACHAS.find((g) => g.key === initialEvKey)?.key || EVENT_GACHAS[0].key
   );
-  const gacha =
-    EVENT_GACHAS.find((g) => g.key === gachaKey) || EVENT_GACHAS[0];
+  const gacha = EVENT_GACHAS.find((g) => g.key === gachaKey) || EVENT_GACHAS[0];
 
   const [guaranteedLeft, setGuaranteedLeft] = useState<number>(
     gacha.guaranteed ? gacha.guaranteed.step : 10
@@ -376,11 +376,7 @@ const EventFinderPage = () => {
           value={gacha.key}
           onChange={(e) => handleGachaChange(e.target.value)}
         >
-          {EVENT_GACHAS.map(({ key, name }) => (
-            <option key={key} value={key}>
-              {eventKo(name)}
-            </option>
-          ))}
+          <EventGachaOptions />
         </select>
       </div>
 
@@ -529,11 +525,7 @@ const EventFinderPage = () => {
         </div>
         <UnitGrid>
           {filteredUnits.map((unit) => (
-            <UnitButton
-              key={unit}
-              type="button"
-              onClick={() => addRoll(unit)}
-            >
+            <UnitButton key={unit} type="button" onClick={() => addRoll(unit)}>
               {unitKo(unit)}
             </UnitButton>
           ))}

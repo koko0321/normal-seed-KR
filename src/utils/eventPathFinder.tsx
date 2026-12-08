@@ -50,8 +50,23 @@ export type PathOptions = {
   // instead of requiring all of them
   budget?: number | null;
   maxStates?: number;
-  // Called now and then with how far the search has got
-  onProgress?: (progress: { tickets: number; states: number }) => void;
+  // Approximate search instead: how many paths are kept at each cost (see
+  // the beam search below). null for the exact search.
+  beamWidth?: number | null;
+  // Called now and then with how far the search has got: every path cheaper
+  // than `bound` (tickets + Lucky Tickets, plus missing targets when all are
+  // required) has been checked, and the best partial path so far collected
+  // `collected` of `total` targets
+  onProgress?: (progress: SearchProgress) => void;
+};
+
+export type SearchProgress = {
+  bound: number;
+  collected: number;
+  total: number;
+  bestTickets: number;
+  bestNormal: number;
+  states: number;
 };
 
 // A place is a seed index plus the gacha state there; everything that decides
@@ -152,6 +167,7 @@ export const findShortestPath = (
     maxNormalTickets = Infinity,
     budget = null,
     maxStates = 300_000,
+    beamWidth = null,
     onProgress,
   }: PathOptions = {}
 ): PathResult => {
@@ -371,6 +387,163 @@ export const findShortestPath = (
     a.tickets - b.tickets ||
     a.normal - b.normal;
 
+  // Calls `visit` with every node one pull away from `node`
+  const forEachChild = (node: Node, visit: (child: Node) => void) => {
+    const { index, state } = places[node.place];
+    if (index >= maxIndex) {
+      return;
+    }
+    const prevMove = node.move >= 0 ? moves[node.move] : null;
+    for (let m = 0; m < moves.length; m++) {
+      const move = moves[m];
+      // Without a guarantee or medamas a multi-pull is the same as singles
+      if (
+        move.kind === "multi" &&
+        !gacha.guaranteed &&
+        !medamaActive(gacha, state)
+      ) {
+        continue;
+      }
+      if (move.banner) {
+        // Do not chain consecutive normal banner pulls
+        if (prevMove && prevMove.banner) {
+          continue;
+        }
+        const directOutcome = singlePull(gacha, seeds, index, state);
+        const directRerolls = directOutcome.results.some((r) => r.rerolled);
+
+        if (move.setLastRoll) {
+          // 1. 열이동 유도 (Track switch creation):
+          //    Only valid if current event pull doesn't already reroll,
+          //    and setting lastRoll = move.setLastRoll makes the event pull at `index` reroll
+          if (directRerolls || state.lastRoll === move.setLastRoll) {
+            continue;
+          }
+          const nextEventOutcome = singlePull(gacha, seeds, index, {
+            ...state,
+            lastRoll: move.setLastRoll,
+          });
+          const nextEventRerolls = nextEventOutcome.results.some(
+            (r) => r.rerolled
+          );
+          if (!nextEventRerolls) {
+            continue;
+          }
+        } else {
+          // 2. 중복 회피 (Duplicate avoidance):
+          //    Only valid if current event pull WOULD reroll with `state.lastRoll`,
+          //    and clearing `lastRoll` avoids that reroll
+          if (!directRerolls) {
+            continue;
+          }
+        }
+      }
+      const tickets = node.tickets + ticketsFor(move);
+      const normal = node.normal + (move.banner ? 1 : 0);
+      if ((budget !== null && tickets > budget) || normal > maxNormalTickets) {
+        continue;
+      }
+      const effect = effectOf(m, node.place);
+      visit({
+        place: effect.next,
+        collected: counts.add(node.collected, effect.gains),
+        tickets,
+        normal,
+        prev: node,
+        move: m,
+      });
+    }
+  };
+
+  const total = counts.missing(0);
+  const report = (bound: number, states: number) =>
+    onProgress?.({
+      bound,
+      collected: total - counts.missing(best.collected),
+      total,
+      bestTickets: best.tickets,
+      bestNormal: best.normal,
+      states,
+    });
+
+  if (beamWidth !== null) {
+    // Approximate search (beam search): paths are compared at equal cost
+    // (event tickets + normal tickets), and only the `beamWidth` that rolled
+    // the most targets so far go on, at most a few per place so that they do
+    // not all crowd onto the same cells. Fast even for many targets, but the
+    // path found may not be the shortest.
+    const PER_PLACE = 16;
+    const levels: Node[][] = [[start]];
+    // Per place, what earlier (cheaper) kept paths collected there; a few only
+    const seen = new Map<number, number[]>();
+    let expanded = 0;
+    let lastReport = 0;
+    for (let c = 0; c < levels.length; c++) {
+      const level = levels[c];
+      levels[c] = [];
+      if (!level || level.length === 0) {
+        continue;
+      }
+      level.sort(
+        (a, b) =>
+          counts.missing(a.collected) - counts.missing(b.collected) ||
+          a.normal - b.normal
+      );
+      const keptAt = new Map<number, number[]>();
+      let kept = 0;
+      for (const node of level) {
+        if (kept >= beamWidth) {
+          break;
+        }
+        const here = keptAt.get(node.place) || [];
+        if (here.length >= PER_PLACE) {
+          continue;
+        }
+        if (here.some((code) => counts.covers(code, node.collected))) {
+          continue;
+        }
+        const before = seen.get(node.place);
+        if (
+          before &&
+          before.some((code) => counts.covers(code, node.collected))
+        ) {
+          continue;
+        }
+        here.push(node.collected);
+        keptAt.set(node.place, here);
+        kept++;
+
+        if (node.collected === counts.full) {
+          return toResult(node);
+        }
+        if (better(node, best) < 0) {
+          best = node;
+        }
+        expanded++;
+        forEachChild(node, (child) => {
+          const cost = child.tickets + child.normal;
+          (levels[cost] = levels[cost] || []).push(child);
+        });
+      }
+      keptAt.forEach((codes, place) => {
+        const before = seen.get(place);
+        if (!before) {
+          seen.set(place, codes);
+        } else if (before.length < PER_PLACE) {
+          before.push(...codes.slice(0, PER_PLACE - before.length));
+        }
+      });
+      if (expanded - lastReport >= 20_000) {
+        lastReport = expanded;
+        report(c, expanded);
+      }
+    }
+    if (budget !== null) {
+      return toResult(best);
+    }
+    return { found: false, reason: "out-of-range" };
+  }
+
   for (let p = 0; p < buckets.length; p++) {
     const byNormal = buckets[p];
     if (!byNormal) {
@@ -404,87 +577,22 @@ export const findShortestPath = (
           }
           return { found: false, reason: "too-many-states" };
         }
-        if (onProgress && states % 20_000 === 0) {
-          onProgress({ tickets: node.tickets, states });
+        if (states % 20_000 === 0) {
+          report(p, states);
         }
-        const { index, state } = places[node.place];
-        if (index >= maxIndex) {
-          continue;
-        }
-
-        const prevMove = node.move >= 0 ? moves[node.move] : null;
         let resetNormalLoop = false;
-
-        for (let m = 0; m < moves.length; m++) {
-          const move = moves[m];
-          // Without a guarantee or medamas a multi-pull is the same as singles
+        forEachChild(node, (child) => {
           if (
-            move.kind === "multi" &&
-            !gacha.guaranteed &&
-            !medamaActive(gacha, state)
+            dominated(child.place, child.collected, child.tickets, child.normal)
           ) {
-            continue;
+            return;
           }
-          if (move.banner) {
-            // Do not chain consecutive normal banner pulls
-            if (prevMove && prevMove.banner) {
-              continue;
-            }
-            const directOutcome = singlePull(gacha, seeds, index, state);
-            const directRerolls = directOutcome.results.some((r) => r.rerolled);
-
-            if (move.setLastRoll) {
-              // 1. 열이동 유도 (Track switch creation):
-              //    Only valid if current event pull doesn't already reroll,
-              //    and setting lastRoll = move.setLastRoll makes the event pull at `index` reroll
-              if (directRerolls || state.lastRoll === move.setLastRoll) {
-                continue;
-              }
-              const nextEventOutcome = singlePull(gacha, seeds, index, {
-                ...state,
-                lastRoll: move.setLastRoll,
-              });
-              const nextEventRerolls = nextEventOutcome.results.some(
-                (r) => r.rerolled
-              );
-              if (!nextEventRerolls) {
-                continue;
-              }
-            } else {
-              // 2. 중복 회피 (Duplicate avoidance):
-              //    Only valid if current event pull WOULD reroll with `state.lastRoll`,
-              //    and clearing `lastRoll` avoids that reroll
-              if (!directRerolls) {
-                continue;
-              }
-            }
-          }
-          const tickets = node.tickets + ticketsFor(move);
-          const normal = node.normal + (move.banner ? 1 : 0);
-          if (
-            (budget !== null && tickets > budget) ||
-            normal > maxNormalTickets
-          ) {
-            continue;
-          }
-          const effect = effectOf(m, node.place);
-          const collected = counts.add(node.collected, effect.gains);
-          if (dominated(effect.next, collected, tickets, normal)) {
-            continue;
-          }
-          enqueue({
-            place: effect.next,
-            collected,
-            tickets,
-            normal,
-            prev: node,
-            move: m,
-          });
-          if (priority({ tickets, normal, collected }) === p && normal < n) {
-            n = normal - 1;
+          enqueue(child);
+          if (priority(child) === p && child.normal < n) {
+            n = child.normal - 1;
             resetNormalLoop = true;
           }
-        }
+        });
         if (resetNormalLoop) {
           break;
         }

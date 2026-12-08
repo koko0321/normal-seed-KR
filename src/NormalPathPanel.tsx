@@ -1,10 +1,11 @@
+import { EventGachaOptions } from "./EventGachaOptions";
 import React, { useEffect, useRef, useState } from "react";
 import styled from "@emotion/styled";
 import { Typography } from "@mui/material";
 import { getQueryParam } from "./utils/queryParams";
 import { AllBanners } from "./utils/bannerData";
 import { EVENT_GACHAS } from "./utils/eventData";
-import { bannerKo, eventKo, normalizeLastCat, unitKo } from "./utils/i18n";
+import { bannerKo, normalizeLastCat, unitKo } from "./utils/i18n";
 import { cellElementId } from "./RollTable";
 import {
   ITEM_GROUPS,
@@ -41,6 +42,8 @@ type Settings = {
   eventSwitchOrder: number;
   // Where the event gacha is now
   eventSeedUnknown: boolean;
+  // States the exact search may use before it falls back to the approximate one
+  searchSize: number;
   eventSeed: number;
   eventLast: string;
   eventStock: number;
@@ -81,6 +84,15 @@ const eventDefaults = (key: string) => {
   };
 };
 
+// How far the exact search may go before it falls back to the approximate
+// one: more gives exact answers for more tickets, but takes longer and uses
+// more memory (about 50 bytes per state)
+const SEARCH_SIZES = [
+  { label: "보통", states: 3_000_000 },
+  { label: "크게 (메모리 약 700MB)", states: 15_000_000 },
+  { label: "최대 (PC 권장, 메모리 약 2GB)", states: 40_000_000 },
+];
+
 // Each user's own settings stay in their browser
 const STORAGE_KEY = "normalPathSettings_v2";
 
@@ -111,6 +123,7 @@ const defaultSettings = (): Settings => ({
   eventSwitchPoints: 0,
   eventSwitchOrder: 0,
   eventSeedUnknown: !getQueryParam("evSeed"),
+  searchSize: SEARCH_SIZES[0].states,
   ...eventDefaults(getQueryParam("ev") || EVENT_GACHAS[0].key),
 });
 
@@ -365,6 +378,7 @@ const NormalPathPanel = ({
       totalLimit: settings.totalLimit,
       scoreMode: settings.scoreMode,
       values,
+      maxStates: settings.searchSize,
       includeEventDupe: settings.includeEventDupe,
       eventGachaKey: settings.eventGachaKey,
       eventSwitchValue:
@@ -518,11 +532,7 @@ const NormalPathPanel = ({
               }
               style={{ maxWidth: "250px" }}
             >
-              {EVENT_GACHAS.map((ev) => (
-                <option key={ev.key} value={ev.key}>
-                  {eventKo(ev.name)}
-                </option>
-              ))}
+              <EventGachaOptions />
             </select>
           )}
         </Row>
@@ -747,6 +757,26 @@ const NormalPathPanel = ({
       )}
 
       <Row>
+        <label>
+          탐색 크기
+          <select
+            value={settings.searchSize}
+            onChange={(event) =>
+              update({ searchSize: parseInt(event.target.value, 10) })
+            }
+          >
+            {SEARCH_SIZES.map(({ label, states }) => (
+              <option key={states} value={states}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span style={{ color: "#555" }}>
+          근사 계산으로 나오면 크게 바꿔 보세요. 크게 할수록 오래 걸립니다.
+        </span>
+      </Row>
+      <Row>
         <button type="button" onClick={start}>
           {running ? "다시 계산" : "계산"}
         </button>
@@ -794,8 +824,8 @@ const NormalPathPanel = ({
           {result.approximate && (
             <Typography variant="body2" style={{ color: "#e65100" }}>
               경우의 수가 너무 많아 빠른 근사 계산으로 찾은 경로입니다. 가장
-              좋은 경로가 아닐 수 있습니다. 티켓 수나 뽑기 횟수를 줄이면 정확히
-              계산합니다.
+              좋은 경로가 아닐 수 있습니다. 탐색 크기를 키우거나 티켓 수·뽑기
+              횟수를 줄이면 정확히 계산합니다.
             </Typography>
           )}
           {hiddenBanners && hiddenBanners.length > 0 && (

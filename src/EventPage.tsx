@@ -1,3 +1,4 @@
+import { EventGachaOptions } from "./EventGachaOptions";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import styled from "@emotion/styled";
 import { Typography } from "@mui/material";
@@ -8,6 +9,7 @@ import {
   EventPoolColor,
   MEDAMA,
   MULTI_ROLL_NUM,
+  UNIT_MAX_PLUS,
 } from "./utils/eventData";
 import {
   GachaState,
@@ -18,8 +20,8 @@ import {
   multiPull,
   singlePull,
 } from "./utils/eventEngine";
-import { eventKo, unitKo } from "./utils/i18n";
-import { PathResult, PathStep } from "./utils/eventPathFinder";
+import { unitKo } from "./utils/i18n";
+import { PathResult, PathStep, SearchProgress } from "./utils/eventPathFinder";
 import { FOUND_FILL, Swatch, findColor } from "./RollTable";
 import type { PathFinderRequest } from "./eventPathFinderWorker";
 
@@ -172,6 +174,48 @@ const buildCells = (
   return { trackCount, cells };
 };
 
+// Most of one event character a shortest path can ask for, when its max plus
+// level is not known
+const MAX_PATH_COUNT = 50;
+
+// How far a shortest path search may go: more finds bigger answers, but takes
+// longer and uses more memory (about 170 bytes per state)
+const EVENT_SEARCH_SIZES = [
+  { label: "보통", states: 2_000_000 },
+  { label: "크게 (메모리 약 1GB)", states: 6_000_000 },
+  { label: "최대 (PC 권장, 메모리 약 2GB)", states: 12_000_000 },
+];
+// The same sizes for the approximate (beam) search: how many paths are kept
+// at each ticket count
+const EVENT_BEAM_SIZES = [
+  { label: "보통", width: 10_000 },
+  { label: "크게 (메모리 약 700MB)", width: 30_000 },
+  { label: "최대 (PC 권장, 메모리 약 2GB)", width: 100_000 },
+];
+// Approximate by default (the key changed when the default did)
+const SEARCH_MODE_KEY = "eventPathSearchModeV2";
+type SearchMode = "exact" | "approx";
+const loadSearchMode = (): SearchMode => {
+  try {
+    return localStorage.getItem(SEARCH_MODE_KEY) === "exact"
+      ? "exact"
+      : "approx";
+  } catch {
+    return "approx";
+  }
+};
+const SEARCH_SIZE_KEY = "eventPathSearchSize";
+const loadSearchSize = () => {
+  try {
+    const saved = Number(localStorage.getItem(SEARCH_SIZE_KEY));
+    return EVENT_SEARCH_SIZES.some(({ states }) => states === saved)
+      ? saved
+      : EVENT_SEARCH_SIZES[0].states;
+  } catch {
+    return EVENT_SEARCH_SIZES[0].states;
+  }
+};
+
 const POOL_COLORS: Record<EventPoolColor, string> = {
   common: "#FFFFFF",
   rare: "#EEEEEE",
@@ -322,7 +366,9 @@ const EventPage = () => {
   const [pathCounts, setPathCounts] = useState<Record<string, number>>({});
   const [pathResult, setPathResult] = useState<PathResult | null>(null);
   const [pathComputing, setPathComputing] = useState(false);
-  const [pathProgress, setPathProgress] = useState<number | null>(null);
+  const [pathProgress, setPathProgress] = useState<
+    (SearchProgress & { budgetMode: boolean; maxStates: number }) | null
+  >(null);
   const pathWorkerRef = useRef<Worker | null>(null);
   const stopPathWorker = () => {
     pathWorkerRef.current?.terminate();
@@ -332,6 +378,14 @@ const EventPage = () => {
   // Normal ticket banners to mix in, and the ticket budget (null: get all)
   const [pathBudget, setPathBudget] = useState<number | null>(null);
   const [useLuckyTickets, setUseLuckyTickets] = useState(true);
+  const [searchSize, setSearchSize] = useState(loadSearchSize);
+  const [searchMode, setSearchMode] = useState(loadSearchMode);
+  // Which kind of search the shown result (or the running one) came from
+  const [pathWasApprox, setPathWasApprox] = useState(false);
+  const sizeLevel = Math.max(
+    0,
+    EVENT_SEARCH_SIZES.findIndex(({ states }) => states === searchSize)
+  );
   const numRolls = parseInt(getQueryParam("evRolls"), 10);
   const seed = parseInt(getQueryParam("evSeed"), 10) || 1;
 
@@ -957,11 +1011,19 @@ const EventPage = () => {
     ...(initialState.medamaStock > 0 ? [MEDAMA] : []),
   ];
   // Most of one target a path can ask for
+  // (a character: as many as it takes from not owned to max plus level)
   const maxPathCount = (unit: string) =>
-    unit === MEDAMA ? Math.min(10, initialState.medamaStock) : 10;
+    unit === MEDAMA
+      ? Math.min(MAX_PATH_COUNT, initialState.medamaStock)
+      : UNIT_MAX_PLUS[unit] !== undefined
+      ? UNIT_MAX_PLUS[unit] + 1
+      : MAX_PATH_COUNT;
   const pathTargets = pathCharacters
-    .filter((unit) => (pathCounts[unit] || 0) > 0)
-    .map((unit) => ({ unit, count: pathCounts[unit] }));
+    .map((unit) => ({
+      unit,
+      count: Math.min(pathCounts[unit] || 0, maxPathCount(unit)),
+    }))
+    .filter(({ count }) => count > 0);
 
   // Every event character a path actually rolls (targets can come out more
   // often than asked), targets first in the order picked
@@ -1122,9 +1184,8 @@ const EventPage = () => {
             <li>
               {MULTI_ROLL_NUM}연은 {MULTI_ROLL_NUM}자리의 특별 아이템 판정을
               먼저 몰아서 한 뒤, 당첨되지 않은 자리만 2칸씩 써서 뽑습니다.
-              그래서{" "}
-              {MULTI_ROLL_NUM}연이 칸에서 주는 아이템은 칸에 적힌 단발 결과와
-              다릅니다. 파란 번호 옆 아이템을 보세요.
+              그래서 {MULTI_ROLL_NUM}연이 칸에서 주는 아이템은 칸에 적힌 단발
+              결과와 다릅니다. 파란 번호 옆 아이템을 보세요.
             </li>
             <li>
               일정 횟수마다 <strong>확정 특별 아이템</strong>이 나옵니다
@@ -1177,6 +1238,13 @@ const EventPage = () => {
               아이템이 나온다고 보고 계산하므로, 실제로는 냥코뽑기 배열에서 그
               아이템이 나오는지 확인하세요.
             </li>
+            <li>
+              <strong>탐색 방식</strong>: 정확은 가장 적은 티켓이 보장되지만,
+              목표가 많으면 경우의 수가 너무 많아 멈출 수 있습니다. 근사는 같은
+              장수를 쓴 경로끼리 비교해 목표를 많이 모은 경로만 남기며 찾아서,
+              목표가 많아도 몇 초 안에 끝납니다. 대신 가장 적은 티켓이라는
+              보장은 없습니다. 탐색 크기를 키울수록 정확에 가까워집니다.
+            </li>
           </ul>
         </li>
         <li>
@@ -1192,11 +1260,7 @@ const EventPage = () => {
           value={gacha.key}
           onChange={(event) => switchEvent(event.target.value)}
         >
-          {EVENT_GACHAS.map(({ key, name }) => (
-            <option key={key} value={key}>
-              {eventKo(name)}
-            </option>
-          ))}
+          <EventGachaOptions />
         </select>
       </div>
       <Typography variant="subtitle2">현재 시드</Typography>
@@ -1321,7 +1385,8 @@ const EventPage = () => {
           <strong>이벤트 티켓</strong>을 가장 적게 쓰는 경로를 찾습니다. 이벤트
           뽑기는 단발과 {MULTI_ROLL_NUM}연만 섞어서 쓰고(위의 연뽑 횟수 설정과
           상관없음), 확정으로 나오는 캐릭터도 개수에 포함합니다. 뽑기 횟수(
-          {numRolls}행) 안에서만 찾습니다.
+          {numRolls}행) 안에서만 찾습니다. 캐릭터 개수는 미보유에서 최대
+          플러스까지 필요한 수(최대 +N이면 N+1개)까지 고를 수 있습니다.
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px" }}>
           {pathCharacters.map((unit) => (
@@ -1331,7 +1396,7 @@ const EventPage = () => {
             >
               {unitKo(unit)}
               <select
-                value={pathCounts[unit] || 0}
+                value={Math.min(pathCounts[unit] || 0, maxPathCount(unit))}
                 onChange={(event) =>
                   setPathCounts((prev) => ({
                     ...prev,
@@ -1395,6 +1460,64 @@ const EventPage = () => {
             럭키티켓 섞어서 열이동 유도 / 중복 회피
           </label>
         </div>
+        <div style={{ marginTop: "6px" }}>
+          <label>
+            탐색 방식{" "}
+            <select
+              value={searchMode}
+              onChange={(event) => {
+                const mode = event.target.value as SearchMode;
+                setSearchMode(mode);
+                try {
+                  localStorage.setItem(SEARCH_MODE_KEY, mode);
+                } catch {
+                  // Not saved; fine for this visit
+                }
+              }}
+            >
+              <option value="approx">근사 (빠름)</option>
+              <option value="exact">정확 (최단 보장)</option>
+            </select>
+          </label>{" "}
+          <span style={{ color: "#555" }}>
+            {searchMode === "exact"
+              ? "가장 적은 티켓이 보장되지만, 목표가 많으면 멈출 수 있습니다."
+              : "목표가 많아도 빨리 찾지만, 가장 적은 티켓이라는 보장은 없습니다."}
+          </span>
+        </div>
+        <div style={{ marginTop: "6px" }}>
+          <label>
+            탐색 크기{" "}
+            <select
+              value={sizeLevel}
+              onChange={(event) => {
+                const level = parseInt(event.target.value, 10);
+                const states = EVENT_SEARCH_SIZES[level].states;
+                setSearchSize(states);
+                try {
+                  localStorage.setItem(SEARCH_SIZE_KEY, String(states));
+                } catch {
+                  // Not saved; fine for this visit
+                }
+              }}
+            >
+              {(searchMode === "exact"
+                ? EVENT_SEARCH_SIZES
+                : EVENT_BEAM_SIZES
+              ).map(({ label }, level) => (
+                <option key={level} value={level}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>{" "}
+          <span style={{ color: "#555" }}>
+            {searchMode === "exact"
+              ? "목표가 많아 계산이 멈추면 크게 바꾸거나 근사로 바꿔 보세요."
+              : "크게 할수록 더 짧은 경로를 찾을 수 있습니다."}{" "}
+            크게 할수록 오래 걸립니다.
+          </span>
+        </div>
         <div style={{ display: "flex", gap: "6px", marginTop: "8px" }}>
           <button
             type="button"
@@ -1404,6 +1527,8 @@ const EventPage = () => {
               setPathResult(null);
               setPathProgress(null);
               setPathComputing(true);
+              const approx = searchMode === "approx";
+              setPathWasApprox(approx);
               // The search runs in a worker so the page doesn't freeze
               stopPathWorker();
               const worker = new Worker(
@@ -1412,11 +1537,15 @@ const EventPage = () => {
               pathWorkerRef.current = worker;
               worker.onmessage = (event: {
                 data:
-                  | { type: "progress"; tickets: number; states: number }
+                  | ({ type: "progress" } & SearchProgress)
                   | { type: "result"; result: PathResult };
               }) => {
                 if (event.data.type === "progress") {
-                  setPathProgress(event.data.tickets);
+                  setPathProgress({
+                    ...event.data,
+                    budgetMode: pathBudget !== null,
+                    maxStates: searchSize,
+                  });
                 } else {
                   setPathResult(event.data.result);
                   setPathComputing(false);
@@ -1434,6 +1563,8 @@ const EventPage = () => {
                 multiCount: MULTI_ROLL_NUM,
                 budget: pathBudget,
                 useLuckyTickets,
+                maxStates: searchSize,
+                beamWidth: approx ? EVENT_BEAM_SIZES[sizeLevel].width : null,
               };
               worker.postMessage(request);
             }}
@@ -1460,14 +1591,44 @@ const EventPage = () => {
         {pathComputing && (
           <div style={{ marginTop: "8px" }}>
             계산 중...
-            {pathProgress !== null && ` (${pathProgress}장까지 확인)`}
+            {pathProgress !== null && (
+              <ul style={{ margin: "4px 0 0", paddingLeft: "20px" }}>
+                <li>
+                  지금까지 찾은 가장 좋은 경로: 목표{" "}
+                  <b>
+                    {pathProgress.collected}/{pathProgress.total}개
+                  </b>{" "}
+                  (이벤트 티켓 {pathProgress.bestTickets}장
+                  {pathProgress.bestNormal > 0 &&
+                    ` + 럭키티켓 ${pathProgress.bestNormal}장`}
+                  )
+                </li>
+                <li>
+                  {pathWasApprox
+                    ? `근사 탐색: 티켓 ${pathProgress.bound}장을 쓴 경로들까지 비교했습니다 (럭키티켓 포함, 계속 올라갑니다).`
+                    : pathProgress.budgetMode
+                    ? `티켓 합계 ${pathProgress.bound}장 미만인 경로는 모두 확인했습니다.`
+                    : `목표를 다 모으려면 티켓이 최소 ${pathProgress.bound}장 이상 필요합니다 (럭키티켓 포함, 계속 올라갑니다).`}
+                </li>
+                {!pathWasApprox && (
+                  <li>
+                    탐색량 {Math.round(pathProgress.states / 10_000)}만 /{" "}
+                    {Math.round(pathProgress.maxStates / 10_000)}만 (
+                    {Math.round(
+                      (pathProgress.states / pathProgress.maxStates) * 100
+                    )}
+                    %)
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
         )}
         {pathResult && !pathResult.found && (
           <div style={{ marginTop: "8px", color: "#b00020" }}>
             {pathResult.reason === "out-of-range"
               ? `뽑기 횟수(${numRolls}행) 안에서는 모두 뽑을 수 없습니다. 뽑기 횟수를 늘려 보세요.`
-              : "경우의 수가 너무 많아 계산을 멈췄습니다. 목표 개수나 뽑기 횟수를 줄여 보세요."}
+              : "경우의 수가 너무 많아 계산을 멈췄습니다. 탐색 방식을 근사로 바꾸거나, 탐색 크기를 키우거나, 목표 개수·뽑기 횟수를 줄여 보세요."}
           </div>
         )}
         {pathResult?.found && (
@@ -1510,11 +1671,17 @@ const EventPage = () => {
                 )}
               </div>
             )}
+            {pathWasApprox && (
+              <div style={{ color: "#555" }}>
+                근사 탐색 결과입니다. 더 적은 티켓으로 가능한 경로가 있을 수
+                있습니다. 탐색 크기를 키우면 더 짧은 경로를 찾기도 합니다.
+              </div>
+            )}
             {pathResult.checkedUpTo !== undefined && (
               <div style={{ color: "#b00020" }}>
                 경우의 수가 많아 {pathResult.checkedUpTo}장까지만 끝까지
                 확인했습니다. 그보다 많은 예산에서는 더 좋은 경로가 있을 수
-                있습니다.
+                있습니다. 탐색 크기를 키우면 더 많이 확인합니다.
               </div>
             )}
             {pathResult.steps.length === 0 && (
