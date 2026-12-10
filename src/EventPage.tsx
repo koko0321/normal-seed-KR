@@ -36,6 +36,9 @@ type EventCell = {
   dupe?: Destination; // if the previous roll was the same unit
   showDupe: boolean;
   guaranteed?: Destination; // if this pull were the guaranteed one
+  // Counting down row by row from the controls, the guaranteed character
+  // comes in this row
+  guaranteedHere: boolean;
   multi?: Destination; // a 10-pull starting here
   multiDupe?: Destination; // a 10-pull starting here if the first roll dupes
 };
@@ -150,6 +153,10 @@ const buildCells = (
           );
           return { outcome, dest: index + outcome.consumed };
         })();
+      // Every row down is one more pull (a dupe moves to the other track's
+      // next row), so the guaranteed counter counts down row by row like the
+      // medama stock and counters do. The cells still show the regular
+      // pull, with the guaranteed character underneath.
       cells.set(index, {
         index,
         label: labelFor(index, trackCount),
@@ -160,15 +167,11 @@ const buildCells = (
         guaranteed: gacha.guaranteed
           ? cellPull(gacha, seeds, index, { ...state, guaranteedLeft: 1 })
           : undefined,
+        guaranteedHere: !!gacha.guaranteed && state.guaranteedLeft === 1,
         multi,
         multiDupe,
       });
-      // Guaranteed character counters are taken from the controls for every
-      // cell; medama stock and counters carry on down the track
-      state = {
-        ...plain.outcome.state,
-        guaranteedLeft: initialState.guaranteedLeft,
-      };
+      state = plain.outcome.state;
     }
   }
 
@@ -430,7 +433,6 @@ const EventPage = () => {
     inPath?: boolean;
     isLanding?: boolean;
     usedDupe?: boolean;
-    isGuaranteedStep?: boolean;
     multiSelected?: boolean;
     // Path step numbers starting here, in the single and 10-pull columns
     stepNumbers?: number[];
@@ -496,9 +498,6 @@ const EventPage = () => {
               markCell(r.cellIndex, {
                 inPath: true,
                 usedDupe: highlights.get(r.cellIndex)?.usedDupe || r.rerolled,
-                isGuaranteedStep:
-                  highlights.get(r.cellIndex)?.isGuaranteedStep ||
-                  r.isGuaranteed,
               });
             }
           }
@@ -536,7 +535,6 @@ const EventPage = () => {
                 ...prev,
                 inPath: true,
                 usedDupe: prev.usedDupe || r.rerolled,
-                isGuaranteedStep: prev.isGuaranteedStep || r.isGuaranteed,
               });
             }
           }
@@ -867,12 +865,14 @@ const EventPage = () => {
             {cell.guaranteed && (
               <Small
                 style={{
-                  fontWeight: hl?.isGuaranteedStep ? "bold" : undefined,
+                  fontWeight: cell.guaranteedHere ? "bold" : undefined,
+                  color: cell.guaranteedHere ? "#b00020" : undefined,
                 }}
               >
                 <a href={hrefFor(cell.guaranteed)}>
                   {resultText(cell.guaranteed.outcome)}
                 </a>
+                {cell.guaranteedHere && " ← 확정"}
               </Small>
             )}
           </td>
@@ -1187,8 +1187,19 @@ const EventPage = () => {
                   확정 캐릭터입니다.
                 </li>
                 <li>
-                  확정까지 남은 횟수는 1이면 바로 다음 뽑기가 확정이라는
-                  뜻입니다.
+                  표는 한 줄 내려갈 때마다 뽑기를 한 번 한 것으로 보고, 설정의
+                  확정까지 남은 횟수를 하나씩 줄여 갑니다(중복으로 열이 바뀌어도
+                  다음 줄로 가므로 그대로 맞습니다). 그래서 아이템 이름을 누르면
+                  그 줄 기준의 남은 횟수가 들어가고, {MULTI_ROLL_NUM}연 열도
+                  줄마다 확정이 몇 번째에 나오는지 맞게 바뀝니다.
+                </li>
+                <li>
+                  이렇게 세었을 때 확정이 나오는 줄은 작은 글씨가 빨간 굵은
+                  글씨와 <strong>← 확정</strong>으로 표시됩니다.
+                </li>
+                <li>
+                  확정까지 남은 횟수는 1이면 바로 다음 뽑기(1행)가 확정이라는
+                  뜻입니다. 게임 화면에 보이는 값을 넣으세요.
                 </li>
               </ul>
             ),
