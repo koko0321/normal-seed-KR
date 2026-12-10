@@ -350,6 +350,24 @@ const PathBox = styled.div`
   background: #fafafa;
 `;
 
+// Runs of event single pulls in a row are listed on one line; every other
+// step gets its own. `first` is the run's first step (0-based), so the line
+// numbers match the step numbers in the table.
+const groupPathSteps = (steps: PathStep[]) => {
+  const groups: { first: number; steps: PathStep[] }[] = [];
+  steps.forEach((step, i) => {
+    const prev = groups[groups.length - 1];
+    const single = !step.banner && step.kind === "single";
+    const prevStep = prev?.steps[prev.steps.length - 1];
+    if (single && prevStep && !prevStep.banner && prevStep.kind === "single") {
+      prev.steps.push(step);
+    } else {
+      groups.push({ first: i, steps: [step] });
+    }
+  });
+  return groups;
+};
+
 const EventPage = () => {
   useEffect(() => {
     document.title = "이벤트 뽑기 배열";
@@ -366,6 +384,9 @@ const EventPage = () => {
   // Shortest path: how many of each event character to get, and the result
   const [pathCounts, setPathCounts] = useState<Record<string, number>>({});
   const [pathResult, setPathResult] = useState<PathResult | null>(null);
+  // Path list lines opened to show every item pulled, by their first step
+  const [openPathLines, setOpenPathLines] = useState<Set<number>>(new Set());
+  useEffect(() => setOpenPathLines(new Set()), [pathResult]);
   const [pathComputing, setPathComputing] = useState(false);
   const [pathProgress, setPathProgress] = useState<
     (SearchProgress & { budgetMode: boolean; maxStates: number }) | null
@@ -1731,68 +1752,148 @@ const EventPage = () => {
             {pathResult.steps.length === 0 && (
               <div>예산 안에서는 목표 캐릭터를 얻을 수 없습니다.</div>
             )}
-            <ol style={{ margin: "4px 0 0", paddingLeft: "24px" }}>
-              {pathResult.steps.map((step, i) => (
-                <li key={i}>
-                  {labelFor(step.index, trackCount)}{" "}
-                  {step.banner ? (
-                    <strong
-                      style={{
-                        color:
-                          step.dupeAction === "avoid" ? "#2e7d32" : "#e65100",
-                      }}
+            {(() => {
+              const groups = groupPathSteps(pathResult.steps).filter(
+                ({ steps }) => !steps[0].banner
+              );
+              const allOpen =
+                groups.length > 0 &&
+                groups.every(({ first }) => openPathLines.has(first));
+              return (
+                groups.length > 0 && (
+                  <button
+                    type="button"
+                    style={{ marginTop: "4px" }}
+                    onClick={() =>
+                      setOpenPathLines(
+                        allOpen
+                          ? new Set()
+                          : new Set(groups.map(({ first }) => first))
+                      )
+                    }
+                  >
+                    {allOpen ? "모두 접기" : "모두 펼치기"}
+                  </button>
+                )
+              );
+            })()}
+            <ol
+              style={{
+                margin: "4px 0 0",
+                paddingLeft: "8px",
+                listStyle: "none",
+              }}
+            >
+              {groupPathSteps(pathResult.steps).map(({ first, steps }) => {
+                const step = steps[0];
+                const last = first + steps.length - 1;
+                const isTarget = (r: RollResult) =>
+                  pathTargets.some((t) => t.unit === r.unit);
+                const rollName = (r: RollResult) =>
+                  (r.isMedama ? "특별 아이템" : unitKo(r.unit)) +
+                  (r.isGuaranteed ? "(확정)" : r.rerolled ? "(중복)" : "");
+                const results = step.banner
+                  ? []
+                  : steps.flatMap((s) => s.outcome.results);
+                // Opening the line shows everything pulled
+                const canOpen = results.length > 0;
+                const open = canOpen && openPathLines.has(first);
+                // Cell names jump to the cell in the table, without opening
+                // or closing the line
+                const cellLink = (index: number) => (
+                  <PositionLink
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      scrollToCell(index);
+                    }}
+                  >
+                    {labelFor(index, trackCount)}
+                  </PositionLink>
+                );
+                const toggle = () =>
+                  setOpenPathLines((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(first)) {
+                      next.delete(first);
+                    } else {
+                      next.add(first);
+                    }
+                    return next;
+                  });
+                return (
+                  <li key={first}>
+                    <div
+                      onClick={canOpen ? toggle : undefined}
+                      style={{ cursor: canOpen ? "pointer" : undefined }}
                     >
-                      {step.dupeAction === "avoid"
-                        ? "럭키티켓 (중복 회피): "
-                        : "럭키티켓 (열이동 유도): "}
-                    </strong>
-                  ) : step.kind === "single" ? (
-                    "단발: "
-                  ) : (
-                    `${MULTI_ROLL_NUM}연: `
-                  )}
-                  {step.banner ? (
-                    <span>
-                      {step.dupeAction === "avoid"
-                        ? "다른 아이템 먼저 뽑아서 중복 방지"
-                        : `${unitKo(
-                            step.outcome.results[0].unit
-                          )} 먼저 뽑아서 ${labelFor(
-                            step.index,
-                            trackCount
-                          )} 중복 열이동`}
-                    </span>
-                  ) : (
-                    step.outcome.results.map((r, j) => (
-                      <React.Fragment key={j}>
-                        {j > 0 && ", "}
+                      <span style={{ color: "#555" }}>
+                        {first === last
+                          ? `${first + 1}.`
+                          : `${first + 1}~${last + 1}.`}
+                      </span>{" "}
+                      {cellLink(step.index)}
+                      {steps.length > 1 && (
+                        <>–{cellLink(steps[steps.length - 1].index)}</>
+                      )}{" "}
+                      {step.banner ? (
                         <span
                           style={{
-                            fontWeight: pathTargets.some(
-                              (t) => t.unit === r.unit
-                            )
-                              ? "bold"
-                              : undefined,
-                            color: pathTargets.some((t) => t.unit === r.unit)
-                              ? "#b00020"
-                              : undefined,
+                            color:
+                              step.dupeAction === "avoid"
+                                ? "#2e7d32"
+                                : "#e65100",
                           }}
                         >
-                          {r.isMedama ? "특별 아이템" : unitKo(r.unit)}
-                          {r.isGuaranteed
-                            ? "(확정)"
-                            : r.rerolled
-                            ? "(중복)"
-                            : ""}
+                          {step.dupeAction === "avoid"
+                            ? "럭티 중복 회피"
+                            : `럭티 열이동 (${unitKo(
+                                step.outcome.results[0].unit
+                              )} 먼저)`}
                         </span>
-                      </React.Fragment>
-                    ))
-                  )}
-                </li>
-              ))}
+                      ) : step.kind === "single" ? (
+                        `단발${steps.length > 1 ? ` ${steps.length}번` : ""}`
+                      ) : (
+                        `${MULTI_ROLL_NUM}연`
+                      )}
+                      {canOpen && (
+                        <span style={{ color: "#1976d2" }}>
+                          {open ? " ▾" : " ▸"}
+                        </span>
+                      )}
+                    </div>
+                    {open && (
+                      <div
+                        style={{
+                          color: "#666",
+                          fontSize: "0.9em",
+                          paddingLeft: "2em",
+                        }}
+                      >
+                        {results.map((r, j) => (
+                          <React.Fragment key={j}>
+                            {j > 0 && " · "}
+                            <span
+                              style={
+                                isTarget(r)
+                                  ? { fontWeight: "bold", color: "#b00020" }
+                                  : undefined
+                              }
+                            >
+                              {rollName(r)}
+                            </span>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
             <div style={{ color: "#555" }}>
-              표에서 경로가 하이라이트되고, 마지막 위치는 빗금으로 표시됩니다.
+              줄을 누르면 그 줄에서 나오는 아이템이 펼쳐집니다(목표 캐릭터는
+              빨간 글씨). 칸 이름을 누르면 표의 그 칸으로 이동합니다. 표에서
+              경로가 하이라이트되고, 마지막 위치는 빗금으로 표시됩니다.
             </div>
           </div>
         )}
