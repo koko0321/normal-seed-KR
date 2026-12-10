@@ -1,7 +1,7 @@
 const DEFAULTS = {
   seed: "1",
   banners: "np,ce,lt,ltg",
-  rolls: "100",
+  rolls: "200",
   lastCat: "",
   selected: "",
   find: "",
@@ -9,7 +9,7 @@ const DEFAULTS = {
   ev: "",
   evSeed: "1",
   evLast: "",
-  evRolls: "100",
+  evRolls: "200",
   evMulti: "10",
   evGuar: "",
   evStock: "",
