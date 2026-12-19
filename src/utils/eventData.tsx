@@ -57,10 +57,10 @@ export const EVENT_GACHAS: EventGacha[] = [
     key: "ranger",
     name: "にゃんこレンジャー",
     pools: [
-      rareItems(6500),
+      rareItems(7000),
       superRareItems(2300),
       pool(
-        1000,
+        500,
         ["にゃんこバーガー", "ネコメダル王", "スカーフにゃんこ"],
         "special"
       ),
