@@ -42,18 +42,6 @@ const superRareItems = (rate: number) => pool(rate, SUPER_RARE_ITEMS, "super");
 // first one is the default.
 export const EVENT_GACHAS: EventGacha[] = [
   {
-    key: "pacMan",
-    name: "パックマン",
-    pools: [
-      pool(1300, ["XP5000"], "common"),
-      rareItems(5000),
-      superRareItems(3000),
-      pool(500, ["ネコブリンキー", "ネコインキー"], "special"),
-      pool(200, ["XP100万"], "xp"),
-    ],
-    guaranteed: { step: 10, pools: [3] },
-  },
-  {
     key: "ranger",
     name: "にゃんこレンジャー",
     pools: [
@@ -67,6 +55,18 @@ export const EVENT_GACHAS: EventGacha[] = [
       pool(200, ["XP100万"], "xp"),
     ],
     guaranteed: { step: 10, pools: [2] },
+  },
+  {
+    key: "pacMan",
+    name: "パックマン",
+    pools: [
+      pool(1300, ["XP5000"], "common"),
+      rareItems(5000),
+      superRareItems(3000),
+      pool(500, ["ネコブリンキー", "ネコインキー"], "special"),
+      pool(200, ["XP100万"], "xp"),
+    ],
+    guaranteed: { step: 10, pools: [3] },
   },
   {
     key: "120MDL",
@@ -316,7 +316,7 @@ export const UNIT_MAX_PLUS: Record<string, number> = {
 };
 
 // Shown at the top of the event menus, apart from the rest
-export const FEATURED_EVENT_KEYS = ["pacMan", "ranger"];
+export const FEATURED_EVENT_KEYS = ["ranger"];
 
 export const MEDAMA = "目玉アイテム";
 export const MULTI_ROLL_NUM = 10;
