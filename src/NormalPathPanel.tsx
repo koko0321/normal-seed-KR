@@ -8,6 +8,7 @@ import { EVENT_GACHAS } from "./utils/eventData";
 import { bannerKo, normalizeLastCat, unitKo } from "./utils/i18n";
 import { cellElementId } from "./RollTable";
 import {
+  EVENT_OTHER_ITEM,
   ITEM_GROUPS,
   ItemGroupKey,
   NormalPathRequest,
@@ -444,6 +445,8 @@ const NormalPathPanel = ({
         bannerKo(AllBanners.find((b) => b.shortName === shortName)!.name)
       );
 
+  const topGroup = ITEM_GROUPS.find(({ key }) => resultValues[key] === 1);
+
   return (
     <Panel>
       <summary>
@@ -826,6 +829,11 @@ const NormalPathPanel = ({
               경우의 수가 너무 많아 빠른 근사 계산으로 찾은 경로입니다. 가장
               좋은 경로가 아닐 수 있습니다. 탐색 크기를 키우거나 티켓 수·뽑기
               횟수를 줄이면 정확히 계산합니다.
+              {topGroup &&
+                result.topItemBound !== undefined &&
+                ((result.collected[topGroup.key] || 0) >= result.topItemBound
+                  ? ` 단, ${topGroup.label}는 얻을 수 있는 최대 개수(${result.topItemBound}개)입니다.`
+                  : ` ${topGroup.label}는 많아야 ${result.topItemBound}개까지 가능합니다.`)}
             </Typography>
           )}
           {hiddenBanners && hiddenBanners.length > 0 && (
@@ -873,7 +881,9 @@ const NormalPathPanel = ({
                   {step.bannerShortName === "ev" ? (
                     <span>
                       <strong style={{ color: "#e65100" }}>
-                        [이벤트뽑 열이동] {bannerKo(banner.name)}:
+                        [이벤트뽑{" "}
+                        {result.steps[i + 1]?.dupe ? "열이동" : "열이동 회피"}]{" "}
+                        {bannerKo(banner.name)}:
                       </strong>{" "}
                       {resultEventUnknown
                         ? `이벤트 배너에서 ${unitKo(
@@ -881,8 +891,16 @@ const NormalPathPanel = ({
                           )} 나올 때까지 뽑기`
                         : `이벤트 단발 ${
                             step.eventPulls || 1
-                          }번, 마지막에 ${unitKo(step.unitName)}`}{" "}
-                      (다음 {label} 칸 중복 열이동 유도)
+                          }번, 마지막에 ${
+                            step.unitName === EVENT_OTHER_ITEM
+                              ? "이벤트 캐릭터 등 다른 아이템"
+                              : unitKo(step.unitName)
+                          }`}{" "}
+                      (다음 {label} 칸{" "}
+                      {result.steps[i + 1]?.dupe
+                        ? "중복 열이동 유도"
+                        : "중복 열이동 회피"}
+                      )
                     </span>
                   ) : (
                     <>
