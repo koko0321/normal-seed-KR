@@ -1130,8 +1130,13 @@ export const findBestNormalPath = (
       start,
       // Only the event pull count is tracked: it decides what they give
       dimLimits.map((limit, dim) => (dim === evDim ? limit : 0)),
+      // Banners left out (-2: no tickets of that type) stay out
       bannerDim.map((dim) =>
-        dim >= 0 && exhausted[dim] ? -2 : dim === evDim ? evDim : -1
+        dim === -2 || (dim >= 0 && exhausted[dim])
+          ? -2
+          : dim === evDim
+          ? evDim
+          : -1
       ),
       1,
       weightOf,
@@ -1463,7 +1468,7 @@ export const findBestNormalPath = (
     undefined,
     bounds
   );
-  if (pruned) {
+  if (pruned && compareScores(scoreOf(pruned.banners), bestScore) >= 0) {
     return finish(pruned.banners, states + pruned.states, false);
   }
   return finish(bestBanners, states, true, topItemBound);
