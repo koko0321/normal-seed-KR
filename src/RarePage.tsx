@@ -6,9 +6,87 @@ import { generateWorkerInitializationMessage } from "./utils/seedFinder";
 import { unitKo } from "./utils/i18n";
 import { WorkerMessage } from "./FinderPage";
 import FinderResultsRare from "./FinderResultsRare";
+const ChipList = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid #bbb;
+  border-radius: 6px;
+  background: #fff;
+  align-items: center;
+  max-width: 560px;
+  margin-bottom: 8px;
+`;
+
+const RollChip = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid #888;
+  border-radius: 14px;
+  background: #f0f4ff;
+  font-size: 0.85rem;
+  button {
+    border: none;
+    background: none;
+    cursor: pointer;
+    padding: 0 2px;
+    font-weight: bold;
+    color: #555;
+  }
+`;
+
+const UnitBox = styled.div`
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  max-width: 560px;
+  background: #fafafa;
+`;
+
+const UnitGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 4px;
+  margin-bottom: 8px;
+`;
+
+const UnitButton = styled.button`
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  &:hover {
+    background: #eef4ff;
+  }
+  &:disabled {
+    color: #aaa;
+    cursor: default;
+  }
+`;
+
+// Most pulls the finder takes
+const MAX_ROLLS = 10;
+
+const RARITY_LABELS: Record<string, string> = {
+  Rare: "레어",
+  Super: "슈퍼레어",
+  Uber: "울트라슈퍼레어",
+  Legendary: "레전드레어",
+};
+
+// Rarity name of each pool of the parsed banner, for the unit buttons
+type ParsedBannerData = BannerData & { rarityNames: string[] };
+
 const GodfatExampleImage = require("./images/godfat.png");
 
-const parseBannerData = (bannerData: string): BannerData => {
+const parseBannerData = (bannerData: string): ParsedBannerData => {
   // Some browsers don't copy over the newlines for some reason
   const lineSeparatedBannerData = bannerData
     .replace("Rare: ", "\nRare: ")
@@ -32,8 +110,10 @@ const parseBannerData = (bannerData: string): BannerData => {
     const result = lineRegex.exec(line);
     return result?.groups as { rarity: string; rate: string; cats: string };
   });
-  const bannerDataPoolsElements = relevantBannerDataParsed
-    .filter(({ cats }) => Boolean(cats))
+  const poolsWithCats = relevantBannerDataParsed.filter(({ cats }) =>
+    Boolean(cats)
+  );
+  const bannerDataPoolsElements = poolsWithCats
     .map(({ rarity, rate, cats }) => {
       // Turn rate into the number of slots in 10000
       const raritySlots = Math.round(parseFloat(rate) * 100);
@@ -62,30 +142,30 @@ const parseBannerData = (bannerData: string): BannerData => {
     shortName: "c",
     rateCumSum,
     pools: bannerDataPoolsElements,
+    rarityNames: poolsWithCats.map(({ rarity }) => rarity),
   };
 };
 
 const RarePage = () => {
   const [dataToParse, setDataToParse] = useState<string>("");
-  const [bannerData, setBannerData] = useState<BannerData | null>(null);
+  const [bannerData, setBannerData] = useState<ParsedBannerData | null>(null);
   const hasBannerData = bannerData !== null;
 
   const [guaranteed, setGuaranteed] = useState<boolean>(false);
-  const [userRolls, setUserRolls] = useState<(string | null)[]>(
-    Array(10).fill(null)
-  );
-  const setUserRoll = (index: number, unit: string | null) => {
-    if (unit === "null") {
-      unit = null;
-    }
-    setUserRolls((prevRolls) => [
-      ...prevRolls.slice(0, index),
-      unit,
-      ...prevRolls.slice(index + 1),
-    ]);
-  };
+  const [userRolls, setUserRolls] = useState<string[]>([]);
+  const [searchFilter, setSearchFilter] = useState<string>("");
+  const addRoll = (unit: string) =>
+    setUserRolls((prevRolls) =>
+      prevRolls.length < MAX_ROLLS ? [...prevRolls, unit] : prevRolls
+    );
+  const removeRollAt = (index: number) =>
+    setUserRolls((prevRolls) => prevRolls.filter((_, i) => i !== index));
 
-  const bannerPool = bannerData?.pools.flatMap((pool) => pool.units);
+  const query = searchFilter.trim().toLowerCase();
+  const matchesSearch = (unit: string) =>
+    !query ||
+    unitKo(unit).toLowerCase().includes(query) ||
+    unit.toLowerCase().includes(query);
 
   const [progresses, setProgresses] = useState<number[]>([]);
   const setWorkerProgress = (worker: number, progress: number) => {
@@ -102,7 +182,7 @@ const RarePage = () => {
   const onClick = () => {
     const partialInitialMessage = generateWorkerInitializationMessage({
       banner: bannerData!,
-      rolls: userRolls.filter(Boolean) as string[],
+      rolls: userRolls,
     });
 
     if (window.Worker) {
@@ -249,6 +329,7 @@ const RarePage = () => {
             try {
               const parsedData = parseBannerData(dataToParse);
               setBannerData(parsedData);
+              setUserRolls([]);
             } catch (e) {
               console.log(e);
               alert("배너 데이터를 제대로 분석하지 못했습니다 :(");
@@ -286,41 +367,88 @@ const RarePage = () => {
               고양이 10마리를 입력하세요.
             </div>
           )}
-          <div
-            style={{
-              marginBottom: "4px",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            {userRolls.map((roll, i) => {
+          <ChipList>
+            {userRolls.length === 0 ? (
+              <span style={{ color: "#777" }}>
+                아래 목록에서 뽑은 캐릭터를 누르면 순서대로 추가됩니다. (최대{" "}
+                {MAX_ROLLS}회)
+              </span>
+            ) : (
+              userRolls.map((unit, i) => (
+                <RollChip key={i}>
+                  <span>
+                    {i + 1}. {unitKo(unit)}
+                  </span>
+                  <button
+                    type="button"
+                    title="삭제"
+                    onClick={() => removeRollAt(i)}
+                  >
+                    ×
+                  </button>
+                </RollChip>
+              ))
+            )}
+          </ChipList>
+          {userRolls.length > 0 && (
+            <div style={{ marginBottom: "8px", display: "flex", gap: "6px" }}>
+              <button
+                type="button"
+                onClick={() =>
+                  setUserRolls((prevRolls) => prevRolls.slice(0, -1))
+                }
+              >
+                마지막 지우기
+              </button>
+              <button type="button" onClick={() => setUserRolls([])}>
+                전체 초기화
+              </button>
+            </div>
+          )}
+          <UnitBox>
+            <div style={{ marginBottom: "8px" }}>
+              <input
+                type="text"
+                placeholder="캐릭터 이름으로 검색"
+                style={{ width: "100%", maxWidth: "300px", padding: "4px 6px" }}
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+              />
+            </div>
+            {bannerData!.pools.map((pool, poolIndex) => {
+              const units = Array.from(new Set(pool.units)).filter(
+                matchesSearch
+              );
+              if (units.length === 0) {
+                return null;
+              }
               return (
-                <select
-                  onChange={(e) => setUserRoll(i, e.target.value)}
-                  style={{
-                    maxWidth: "300px",
-                    marginBottom: "4px",
-                  }}
-                >
-                  <option value="null" selected={roll === null}>
-                    -- {i + 1}번째 뽑기 선택 --
-                  </option>
-                  {bannerPool!.map((unit) => {
-                    return (
-                      <option key={unit} value={unit} selected={roll === unit}>
+                <div key={poolIndex}>
+                  <Typography variant="subtitle2">
+                    {RARITY_LABELS[bannerData!.rarityNames[poolIndex]] ??
+                      bannerData!.rarityNames[poolIndex]}
+                  </Typography>
+                  <UnitGrid>
+                    {units.map((unit) => (
+                      <UnitButton
+                        key={unit}
+                        type="button"
+                        disabled={userRolls.length >= MAX_ROLLS}
+                        onClick={() => addRoll(unit)}
+                      >
                         {unitKo(unit)}
-                      </option>
-                    );
-                  })}
-                </select>
+                      </UnitButton>
+                    ))}
+                  </UnitGrid>
+                </div>
               );
             })}
-          </div>
+          </UnitBox>
           <Typography variant="subtitle2">시작</Typography>
           <button
             type="button"
             onClick={onClick}
-            disabled={userRolls.every((roll) => roll === null) || isSearching}
+            disabled={userRolls.length === 0 || isSearching}
           >
             검색 시작
           </button>
@@ -333,8 +461,8 @@ const RarePage = () => {
                 seedsFound={seedsFound}
                 isSearching={isSearching}
                 bannerData={bannerData!}
-                numPulls={userRolls.filter(Boolean).length}
-                firstRoll={userRolls.find(Boolean) ?? undefined}
+                numPulls={userRolls.length}
+                firstRoll={userRolls[0]}
               />
             </>
           )}
